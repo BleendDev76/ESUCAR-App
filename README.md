@@ -1,17 +1,21 @@
-# ESUCAR — Repositorio móvil (DSY1105)
+# ESUCAR - App móvil (DSY1105)
 
 App Android en Kotlin + Jetpack Compose para la Escuela de Suboficiales de Carabineros.
-Los estudiantes consultan material de estudio y le preguntan al docente; el docente
-responde y publica materiales con su archivo.
+Los estudiantes consultan material de estudio, registran su progreso y se comunican con el
+docente; el docente responde, chatea y publica materiales con su archivo.
 
 **Backend: Supabase** (Postgres + Auth + Storage + RLS) consumido con Retrofit/OkHttp.
 **Room** queda como caché local: la app abre y muestra lo último descargado aunque no
 haya conexión.
 
+> Estado: entrega E3 cerrada (18 nov 2026). APK release firmado, backend validado por
+> API y flujos probados de punta a punta. Detalle en `docs/ESTADO_E3.md`.
+
 ## Requisitos
 
-- Android Studio con soporte para AGP 9.2.1 (Gradle 9.4.1 se descarga solo).
-- **JDK 21** (el proyecto fija `toolchainVersion=21`).
+- Android Studio con soporte para AGP 9.5.2 (Gradle 9.6.0 se descarga solo con el wrapper).
+- **JDK 21** (el que trae Android Studio). El código compila con `sourceCompatibility 11`
+  y desugaring.
 - SDK de Android con la plataforma 37.1 instalada.
 - `minSdk 24`, `targetSdk 36`, `compileSdk 37.1`.
 - Un proyecto Supabase con `supabase/setup_completo.sql` ejecutado
@@ -66,10 +70,10 @@ escribir el código de invitación: lo valida un trigger de Postgres, no el clie
 ## Qué hace cada rol
 
 - **Estudiante:** asignaturas → unidades → materiales, marcar como estudiado (progreso
-  propio), descargar el archivo y abrirlo sin conexión, consultar al docente y ver la
-  respuesta y las notificaciones.
+  propio), descargar el archivo y abrirlo sin conexión, consultar al docente, ver la
+  respuesta y las notificaciones, y **chatear directo** con el docente de sus asignaturas.
 - **Docente:** bandeja de consultas con filtros, responder, publicar materiales con
-  archivo adjunto y editar/eliminar los existentes.
+  archivo adjunto, editar/eliminar los existentes y **chatear** con sus estudiantes.
 
 La sesión persiste entre reinicios (tokens en DataStore). **Cerrar sesión limpia los
 tokens** y vuelve al login.
@@ -88,6 +92,8 @@ Compose UI → ViewModel → StudyRepository
 - **Escrituras:** van a Supabase; tras la respuesta se refresca Room.
 - **Archivos:** bucket privado `materials`; se descargan a `filesDir/materials/` y se
   abren con `FileProvider` + visor del sistema.
+- **Chat directo:** tabla `direct_messages`; las lecturas también pasan por Room y la
+  pantalla refresca cada 8 s mientras está abierta.
 - **Seguridad:** toda la autorización vive en RLS. El rol se lee de `profiles` después
   del login, nunca de `user_metadata`.
 
@@ -115,14 +121,17 @@ La dependencia va en un solo sentido: **UI → ViewModel → Repositorio → Dat
 
 - Las columnas de Room están **en inglés** y los modelos de dominio en español. El mapper
   del repositorio es la frontera; no renombrar columnas porque rompe bases ya instaladas.
-- Room está en **versión 3**: las migraciones `1→2` (tabla `users`) y `2→3` (metadatos
-  de archivo y `studentId` en mensajes) están en `AppDatabase`.
+- Room está en **versión 5**: migraciones `1→2` (tabla `users`), `2→3` (metadatos de
+  archivo y `studentId` en mensajes), `3→4` (`pendingProgressUserId`) y `4→5` (`teacherId`
+  en cursos y tabla `direct_messages`), todas en `AppDatabase`.
 - Los `@Upsert` usan `INSERT ... ON CONFLICT DO UPDATE`. **No** se usa
   `OnConflictStrategy.REPLACE` en cursos/unidades porque REPLACE borra la fila y
   dispararía el `ON DELETE CASCADE`.
 - El progreso **no se guarda como porcentaje**: se deriva de los materiales marcados,
   y en remoto es una fila por material en `progress`.
 - Marcar un material como estudiado es **irreversible** desde la UI.
+- En el chat directo el **estudiante inicia** la conversación; RLS solo deja al docente
+  responder hilos que el estudiante ya abrió. Nadie puede leer conversaciones ajenas.
 - Las claves de DataStore `role`, `userName`, `accessToken`, `refreshToken` y
   `supabaseUserId` no se renombran: hay sesiones guardadas.
 - El hash local de contraseñas (modo demo) es PBKDF2-HMAC-SHA1 con 150 000 iteraciones.
@@ -143,11 +152,12 @@ Los fakes compartidos viven en `app/src/test/java/cl/duoc/esucar/testing/TestFak
 
 ## Documentación
 
-- `docs/SUPABASE_SETUP.md` — crear el proyecto, ejecutar el SQL y desactivar la
+- `docs/SUPABASE_SETUP.md` - crear el proyecto, ejecutar el SQL y desactivar la
   confirmación de correo.
-- `docs/E3_PLAN.md` — rúbrica, arquitectura, modelo de datos, demo y checklist.
-- `docs/COMPARACION_PROFESOR.md` — equivalencias con el proyecto `AppProductos` del
+- `docs/E3_PLAN.md` - rúbrica, arquitectura, modelo de datos, demo y checklist.
+- `docs/ESTADO_E3.md` - estado real de la entrega, pruebas de punta a punta y pendientes.
+- `docs/COMPARACION_PROFESOR.md` - equivalencias con el proyecto `AppProductos` del
   profesor y respuestas para la defensa.
-- `docs/APK_FIRMADO.md` — KeyStore, firma release y verificación con `apksigner`.
-- `supabase/schema.sql` — esquema, RLS, triggers y bucket.
-- `supabase/seed.sql` — 3 asignaturas, 9 unidades y 19 materiales de ejemplo.
+- `docs/APK_FIRMADO.md` - KeyStore, firma release y verificación con `apksigner`.
+- `supabase/schema.sql` - esquema, RLS, triggers y bucket.
+- `supabase/seed.sql` - 3 asignaturas, 9 unidades y 19 materiales de ejemplo.
